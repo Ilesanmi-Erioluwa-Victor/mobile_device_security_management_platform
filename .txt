@@ -1,0 +1,206 @@
+# Codex / OpenCode Implementation Prompt
+## Project: Web-Based Mobile Device Security Management System
+**HND Final Year Project — ND/SO43... Series**
+**Supervisor: Dr. Elugwa Felix**
+
+---
+
+## SYSTEM PROMPT / CONTEXT FOR AI CODING ASSISTANT
+
+You are building a full-stack web application for a Nigerian polytechnic HND final year project titled **"Design and Implementation of a Web-Based Mobile Device Security Management System"** (adapted from the original mobile-OS-native concept into a web-based security management dashboard, similar in architecture to enterprise MDM tools like Intune/Jamf).
+
+The system centrally manages, monitors, and reports on security activity for registered mobile devices: authentication, application permission control, malware/signature detection, file encryption, device activity monitoring, and real-time security alerts.
+
+Build this in clean, well-commented, production-quality code, phased so it can be executed incrementally and demoed at each phase.
+
+---
+
+## TECH STACK
+
+- **Frontend:** React.js (Vite) + Tailwind CSS + React Router + Axios + Socket.io-client + Recharts (for dashboard charts)
+- **Backend:** Node.js + Express.js
+- **Database:** MongoDB + Mongoose
+- **Auth:** JWT (access + refresh tokens), bcrypt for password hashing
+- **Real-time:** Socket.io (server + client) for live security alerts
+- **File handling:** Multer (uploads) + Node `crypto` (AES-256-CBC encryption/decryption)
+- **Email:** Nodemailer (security alert emails, password reset)
+- **Deployment target:** Backend on Render, Frontend on Vercel/Render static, MongoDB Atlas
+
+---
+
+## CORE DATA MODELS (Mongoose Schemas)
+
+1. **User** — name, email, password (hashed), role (`admin` | `user`), createdAt
+2. **Device** — deviceName, deviceType (Android/iOS), owner (ref User), status (active/flagged/quarantined), lastSeen, registeredAt
+3. **AppPermission** — device (ref), appName, permissions[] (camera, location, contacts, storage, mic), riskLevel (low/medium/high), grantedAt
+4. **MalwareSignature** — fileHash (SHA-256), threatName, severity, dateAdded (seed database of known-bad hashes for demo scanning)
+5. **ScanLog** — device (ref), fileName, fileHash, result (clean/malicious), matchedSignature (ref, optional), scannedAt
+6. **EncryptedFile** — user (ref), originalName, encryptedPath, iv, algorithm, uploadedAt
+7. **ActivityLog** — device (ref), eventType (login, app_install, permission_change, file_scan, alert_triggered), description, timestamp
+8. **Alert** — device (ref), type (malware_detected, unauthorized_access, risky_permission, suspicious_activity), severity (low/medium/high/critical), message, isRead, createdAt
+
+---
+
+## PHASED BUILD PLAN (STEP-BY-STEP)
+
+Feed each phase to Codex/OpenCode as its own prompt, in order. Do not start the next phase until the current one runs and is confirmed working.
+
+---
+
+### PHASE 1 — Project Scaffolding & Auth
+
+1. Create root folder `mobile-security-management/` with two subfolders: `client/` and `server/`.
+2. In `server/`, run `npm init -y`, then install: `express mongoose dotenv bcryptjs jsonwebtoken cors cookie-parser`. Install dev dependency `nodemon`.
+3. Create `server/.env` with: `PORT=5000`, `MONGO_URI=`, `JWT_SECRET=`, `JWT_REFRESH_SECRET=`, `CLIENT_URL=http://localhost:5173`.
+4. Create `server/server.js`: load dotenv, connect to MongoDB via Mongoose, set up Express app with `cors`, `express.json()`, `cookie-parser`, mount a placeholder `/api/health` route, start server on `PORT`.
+5. Create folder structure inside `server/`: `models/`, `controllers/`, `routes/`, `middleware/`, `utils/`.
+6. Create `models/User.js`: schema with `name`, `email` (unique), `password`, `role` (enum `admin`/`user`, default `user`), timestamps. Add a pre-save hook to hash password with bcrypt.
+7. Create `utils/generateToken.js`: signs a JWT access token (15 min) and refresh token (7 days) given a user id and role.
+8. Create `controllers/authController.js`: `registerUser`, `loginUser` (sets refresh token as httpOnly cookie), `logoutUser`.
+9. Create `middleware/authMiddleware.js`: `protect` (verifies JWT, attaches `req.user`), `adminOnly`.
+10. Create `routes/authRoutes.js`: `POST /register`, `POST /login`, `POST /logout`. Mount under `/api/auth`.
+11. Test all three endpoints with curl or Postman before moving to frontend.
+12. In `client/`, run `npm create vite@latest . -- --template react`, then `npm install`.
+13. Install Tailwind: `npm install -D tailwindcss postcss autoprefixer`, run `npx tailwindcss init -p`, configure `content` paths, add Tailwind directives to `src/index.css`.
+14. Install: `react-router-dom axios socket.io-client recharts`.
+15. Create folder structure inside `client/src/`: `pages/`, `components/`, `context/`, `services/`.
+16. Create `services/api.js`: Axios instance with `baseURL` pointing to the backend, `withCredentials: true`.
+17. Create `context/AuthContext.jsx`: holds `user`, `token`, `login()`, `logout()`, `register()`.
+18. Create `pages/Login.jsx` and `pages/Register.jsx` with Tailwind-styled forms wired to `AuthContext`.
+19. Create `components/ProtectedRoute.jsx`: redirects to `/login` if unauthenticated; supports an optional `adminOnly` prop.
+20. Create `pages/UserDashboard.jsx` and `pages/AdminDashboard.jsx` as placeholder pages.
+21. Wire up `App.jsx` routes: `/login`, `/register`, `/dashboard` (protected, role-based redirect).
+22. Run both servers and confirm: register → auto-login → redirected to correct dashboard based on role.
+
+**Checkpoint:** Confirm register/login/logout fully works end-to-end before Phase 2.
+
+---
+
+### PHASE 2 — Device Registration & Management
+
+1. Create `models/Device.js`: `deviceName`, `deviceType` (enum Android/iOS), `owner` (ref User), `status` (enum active/flagged/quarantined, default active), `lastSeen`, timestamps.
+2. Create `controllers/deviceController.js`: `registerDevice`, `getMyDevices`, `getAllDevices` (admin), `updateDeviceStatus`, `deleteDevice`, `pingDevice`.
+3. Create `routes/deviceRoutes.js`: `POST /` (protect), `GET /my-devices` (protect), `GET /` (protect+adminOnly), `PATCH /:id/status` (protect+adminOnly), `DELETE /:id` (protect), `POST /:id/ping` (protect). Mount under `/api/devices`.
+4. Test each endpoint, confirming a user cannot edit another user's device.
+5. Create `client/src/services/deviceService.js`.
+6. Create `pages/MyDevices.jsx`: register-device form, list of the user's devices with status badges, "ping" button.
+7. Create `pages/AllDevices.jsx` (admin only): table with owner name, filters by status/type, status dropdown.
+8. Add both pages to the router, link from the respective dashboards.
+9. Confirm the full loop: register as user → visible in admin table → status change reflects back to user.
+
+**Checkpoint:** Confirm device CRUD and role-based visibility before Phase 3.
+
+---
+
+### PHASE 3 — Application Permission Control
+
+1. Create `models/AppPermission.js`: `device` (ref), `appName`, `permissions` (array, enum camera/location/contacts/storage/microphone), `riskLevel` (computed, not user-set), timestamps.
+2. Create `utils/riskCalculator.js`: `calculateRisk(permissions)` — returns `high` if camera+location+microphone are all present, `medium` if any two sensitive permissions, else `low`. Comment this clearly (this is your "permission risk algorithm" for the report).
+3. Create `controllers/permissionController.js`: `addPermission` (calls `calculateRisk`), `getPermissionsByDevice`, `updatePermission` (recalculates risk), `deletePermission`.
+4. Create `routes/permissionRoutes.js`: `POST /`, `GET /device/:deviceId`, `PATCH /:id`, `DELETE /:id`, behind `protect`. Mount under `/api/permissions`.
+5. Test the risk calculation with sample payloads.
+6. Create `client/src/services/permissionService.js`.
+7. Create `pages/DevicePermissions.jsx`: add-app form with permission checkboxes, list with color-coded risk badges, edit/delete.
+8. Link from each device row in `MyDevices.jsx`.
+9. Confirm: camera+location+mic together produces a red "high" badge instantly.
+
+**Checkpoint:** Confirm risk badges compute correctly before Phase 4.
+
+---
+
+### PHASE 4 — Malware/File Scan Simulation
+
+1. Create `models/MalwareSignature.js`: `fileHash` (SHA-256, unique), `threatName`, `severity`, timestamps.
+2. Create `server/utils/seedSignatures.js`: inserts ~20 fake SHA-256 hashes with made-up threat names (e.g. "Trojan.Demo.A1"). Add npm script `"seed:signatures"` and run it once.
+3. Create `models/ScanLog.js`: `device`, `fileName`, `fileHash`, `result` (clean/malicious), `matchedSignature` (optional ref), timestamps.
+4. Create `models/Alert.js`: `device`, `type` (malware_detected/unauthorized_access/risky_permission/suspicious_activity), `severity`, `message`, `isRead`, timestamps.
+5. Install `multer`. Create `middleware/upload.js` storing uploads temporarily in `server/uploads/tmp/`.
+6. Create `controllers/scanController.js`: `scanFile` — hashes the uploaded file with Node's `crypto` module (SHA-256), checks against `MalwareSignature`, logs to `ScanLog`, deletes the temp file, creates a critical `Alert` if matched.
+7. Create `routes/scanRoutes.js`: `POST /` (protect, upload.single), `GET /history/:deviceId` (protect). Mount under `/api/scan`.
+8. Test with a file matching a seeded hash (malicious path) and a random file (clean path).
+9. Create `client/src/services/scanService.js`.
+10. Create `pages/ScanFile.jsx`: upload UI tied to a selected device, live result display, scan history table.
+11. Confirm the full flow visually.
+
+**Checkpoint:** Confirm scan simulation flags known-bad hashes correctly before Phase 5.
+
+---
+
+### PHASE 5 — File Encryption Module
+
+1. Create `models/EncryptedFile.js`: `user`, `originalName`, `encryptedPath`, `iv`, `algorithm` (default aes-256-cbc), timestamps.
+2. Create `utils/cryptoHelper.js`: `encryptFile(buffer)` → `{ encryptedBuffer, iv }` via `crypto.createCipheriv('aes-256-cbc', key, iv)`; `decryptFile(encryptedBuffer, iv)` reverses it.
+3. Add `ENCRYPTION_KEY` (32-byte hex) to `.env`.
+4. Create `controllers/vaultController.js`: `uploadAndEncrypt`, `listMyFiles`, `downloadAndDecrypt` (verifies ownership before decrypting/streaming), `deleteFile`.
+5. Create `routes/vaultRoutes.js`: `POST /upload`, `GET /`, `GET /:id/download`, `DELETE /:id`, all `protect`. Mount under `/api/vault`.
+6. Test: upload a text file, confirm the stored file is ciphertext on disk, then download and confirm it decrypts to the exact original.
+7. Create `client/src/services/vaultService.js` (download needs `responseType: 'blob'`).
+8. Create `pages/SecureVault.jsx`: upload form, file list, download and delete actions.
+9. Confirm the full encrypt → store → decrypt → download cycle in the browser.
+
+**Checkpoint:** Confirm encryption/decryption integrity before Phase 6.
+
+---
+
+### PHASE 6 — Real-Time Alerts & Activity Monitoring
+
+1. Install `socket.io`. Wrap the Express app in an `http.Server`, attach Socket.io with CORS for the client URL.
+2. Create `sockets/index.js`: on connection, client emits `join` with user id, joins that room; export `emitAlert(io, userId, alertData)`.
+3. Create `models/ActivityLog.js`: `device` (optional), `user`, `eventType` (login/app_install/permission_change/file_scan/alert_triggered/failed_login), `description`, timestamps.
+4. Create `utils/logActivity.js`: helper to create an `ActivityLog` entry from any controller.
+5. Wire `logActivity` into: login success/failure, permission add/update, file scan.
+6. Add brute-force detection in `loginUser`: after 5 failed attempts in 15 minutes, create a high-severity `unauthorized_access` alert and emit it to admin rooms.
+7. Wire `emitAlert` into the malware-detection path (Phase 4) and high-risk permission path (Phase 3).
+8. Create `controllers/alertController.js`: `getMyAlerts`, `markAsRead`, `getActivityLog`.
+9. Create `routes/alertRoutes.js` and `routes/activityRoutes.js`, mount under `/api/alerts` and `/api/activity`.
+10. On the client, install a toast library (e.g. `react-hot-toast`).
+11. Create `context/SocketContext.jsx`: connects on login, emits `join`, listens for `alert:new`, shows a toast and updates a notification badge.
+12. Create `pages/Alerts.jsx`: inbox list, severity filter, mark-as-read.
+13. Create `pages/ActivityLog.jsx`: chronological event timeline.
+14. Test: trigger a malicious scan in one tab, confirm a live toast appears without refresh.
+
+**Checkpoint:** Confirm real-time alerts fire correctly before Phase 7.
+
+---
+
+### PHASE 7 — Admin Dashboard & Analytics
+
+1. Create `controllers/analyticsController.js` using Mongoose `.aggregate()`: `getDeviceStats`, `getAlertStats` (by severity + by day, last 30 days), `getScanStats` (clean vs malicious), `getTopRiskyApps` (top 5 high-risk apps).
+2. Create `routes/analyticsRoutes.js`, all behind `protect`+`adminOnly`. Mount under `/api/analytics`.
+3. Test each endpoint returns chart-ready JSON.
+4. Create `client/src/services/analyticsService.js`.
+5. Build `AdminDashboard.jsx`: 4 stat cards, Recharts bar chart (alerts over time), pie chart (scan results), top-risky-apps table.
+6. Confirm charts render correctly against real/seeded data.
+
+**Checkpoint:** Confirm dashboard visuals reflect real database state before Phase 8.
+
+---
+
+### PHASE 8 — Polish, Security Hardening & Deployment
+
+1. Install and configure `helmet` and `express-rate-limit`; apply a stricter limiter to `/api/auth/login` and `/api/auth/register`.
+2. Install `express-validator`; validate all POST/PATCH inputs with clean 400 error responses.
+3. Implement password reset: token fields on `User`, `forgotPassword` (Nodemailer email), `resetPassword`.
+4. Add a global Express error-handling middleware.
+5. Add `.env.example` listing every required variable for both `client` and `server`.
+6. Write `README.md`: overview, tech stack, setup steps, full API endpoint list, and a plain-language architecture description for Chapter 3/4 of the report.
+7. Prepare for deployment: `process.env.PORT` in `server.js`, Render start command, environment variables set in Render's dashboard.
+8. Build the client (`npm run build`) and deploy to Vercel/Render static, pointing to the deployed backend URL.
+9. Full end-to-end smoke test on the live URLs: register, login, register a device, add a permission, run a scan, upload to vault, trigger an alert, view admin dashboard.
+
+**Checkpoint:** Full system live and demo-ready.
+
+---
+
+## IMPORTANT NOTES FOR THE AI ASSISTANT
+
+- This is a **simulation/demo security system for academic purposes** — malware detection is signature-based against a small seeded demo dataset, not a real antivirus engine. Comment this clearly in code so it's honest in the academic writeup.
+- Prioritize clean separation of concerns (controllers vs routes vs models) since this codebase will be referenced in the project's system design chapter.
+- Implement and confirm each phase's checkpoint before moving to the next.
+- Keep the UI polished and professional — this will be demoed to an external examiner.
+
+---
+
+## FIRST TASK
+
+Start with **Phase 1, step 1**. Work through each numbered step in order, and stop at the Phase 1 checkpoint to confirm before continuing.
